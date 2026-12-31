@@ -6,3 +6,6 @@ dist/
 *.json.tmp
 qa-*.cjs
 qa-result.*
+
+!public/blog/
+!public/blog/**
