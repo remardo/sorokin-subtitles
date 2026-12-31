@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {milliseconds,timecode,parseTimecode,parseSubtitles,serialize,validate,shiftCues,parseProject,fromASR} from '../src/core.js';
+const cue={start:'1.001',end:'3.125',text:'Текст & <b>буквальная разметка</b>\nВторая строка'};
+test('millisecond precision and 24-hour boundary',()=>{assert.equal(milliseconds('12,350'),12350);assert.equal(parseTimecode(timecode(86400000)),86400000);for(const v of ['-1','','1.0001','86400.001','NaN'])assert.throws(()=>milliseconds(v));});
+test('SRT and VTT round trips preserve text and milliseconds',()=>{for(const format of ['srt','vtt'])assert.deepEqual(parseSubtitles(serialize([cue],format)),[cue]);});
+test('BOM, CRLF and multiline SRT',()=>{assert.deepEqual(parseSubtitles('\uFEFF1\r\n00:00:01,001 --> 00:00:03,125\r\nПервая\r\nВторая\r\n'),[{...cue,text:'Первая\nВторая'}]);});
+test('VTT identifiers and notes',()=>{assert.deepEqual(parseSubtitles('WEBVTT\n\nNOTE author\nignore\n\nlabel\n00:01.001 --> 00:03.125\nРечь'),[{...cue,text:'Речь'}]);});
+test('unsupported styles and location fail explicitly',()=>{assert.throws(()=>parseSubtitles('WEBVTT\n\nSTYLE\n::cue {color:red}'));assert.throws(()=>parseSubtitles('WEBVTT\n\n00:01.000 --> 00:03.000 align:start\nx'));});
+test('overlap, reversed intervals and blank text block export',()=>{for(const cues of [[{...cue,end:'1'}],[cue,{...cue,start:'2',end:'4'}],[{...cue,text:' '}],[{...cue,start:'-1'}]]){assert.ok(validate(cues).length);assert.throws(()=>serialize(cues));}});
+test('shift is exact and atomic on rejection',()=>{const cues=[cue];assert.equal(shiftCues(cues,'-0.001')[0].start,'1');assert.throws(()=>shiftCues(cues,'-2'));assert.equal(cues[0].start,'1.001');});
+test('draft JSON preserves incomplete fields and excludes unknown data',()=>{const p=parseProject(JSON.stringify({version:1,title:'Draft',cues:[{start:'',end:'-1',text:'',extra:'x'}],extra:'x'}));assert.deepEqual(p,{version:1,title:'Draft',cues:[{start:'',end:'-1',text:''}]});assert.throws(()=>parseProject('{'));assert.throws(()=>parseProject(JSON.stringify({...p,cues:[{start:0,end:1,text:'x'}]})));});
+test('limit checks cover cue length and counts',()=>{assert.throws(()=>parseProject(JSON.stringify({version:1,title:'x',cues:[{...cue,text:'x'.repeat(5001)}]})));assert.ok(validate(Array.from({length:1001},()=>cue)).length);});
+test('ASR chunks retain real timestamps and clamp a null final time',()=>{assert.deepEqual(fromASR({chunks:[{text:' Текст ',timestamp:[1.2,null]}]},19.4),[{start:'1.2',end:'19.4',text:'Текст'}]);assert.deepEqual(fromASR({text:''},10),[]);});
